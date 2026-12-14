@@ -5,6 +5,7 @@ from GATr import GATrModel
 from pga import upgrade_graphs
 from tqdm import tqdm
 import random
+import sys
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -56,11 +57,11 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
     criterion    = nn.MSELoss()
     best_val     = float('inf')
 
-    for epoch in tqdm(range(epochs), desc='Pretraining'):
+    for epoch in range(epochs):
         # train
         model.train()
         train_loss = 0
-        for batch in tqdm(train_loader, desc=f'Epoch {epoch+1}', leave=False):
+        for batch in tqdm(train_loader, desc=f'Epoch {epoch+1}/{epochs}', file=sys.stdout, mininterval=2):
             batch      = batch.to(device)
             pred       = model(batch.node_mvs, batch.x, batch.batch, batch.edge_index)
 
