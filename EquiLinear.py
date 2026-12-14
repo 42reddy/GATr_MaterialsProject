@@ -32,6 +32,13 @@ def e0_multiply(x):
     return out
 
 
+def _basis_maps():
+    """The nine maps as (9, 16 in, 16 out) matrices: five grade projections, four e0 ones."""
+    eye = torch.eye(16)
+    grades = [project_grade(eye, k) for k in range(5)]
+    return torch.stack(grades + [e0_multiply(g) for g in grades[:4]])
+
+
 class EquivariantLinear(nn.Module):
     """
     E(3)-equivariant linear layer for multivectors.
@@ -64,30 +71,18 @@ class EquivariantLinear(nn.Module):
         # bias: only on grade-0
         self.bias = nn.Parameter(torch.zeros(self.out_channels))  # shape: (C_out,)
 
+        # fixed, not learned: kept out of checkpoints
+        self.register_buffer('basis', _basis_maps(), persistent=False)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         x: (B, N, C_in, 16)
         returns: (B, N, C_out, 16)
         """
-        # initialize output tensor
-        out = torch.zeros(
-            *x.shape[:-2], self.out_channels, 16,
-            device=x.device,  # ← use input's device
-            dtype=x.dtype  # ← use input's dtype
-        )
-
-        # --- w terms: scale each grade, mix channels ---
-        for k in range(5):  # d+1 grades for w?
-            xk = project_grade(x, k)  # (B, N, C_in, 16)
-            wk = self.w[:, :, k]  # (C_in, C_out)
-            out += torch.einsum('bncd, ce -> bned', xk, wk)
-
-        # --- v terms: e0-multiply then scale, mix channels ---
-        for k in range(4):  # d grades for v?
-            xk = project_grade(x, k)
-            xk0 = e0_multiply(xk)
-            vk = self.v[:, :, k]  # (C_in, C_out)
-            out += torch.einsum('bncd, ce -> bned', xk0, vk)
+        # one 16x16 matrix per (input, output) channel pair, applied in a single product
+        weights = torch.cat([self.w, self.v], dim=-1)                       # (C_in, C_out, 9)
+        matrix = torch.einsum('cek,kij->ceij', weights, self.basis.to(x.dtype))
+        out = torch.einsum('bnci,ceij->bnej', x, matrix)
 
         out[..., 0] += self.bias
 

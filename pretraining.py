@@ -60,7 +60,7 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
         # train
         model.train()
         train_loss = 0
-        for batch in train_loader:
+        for batch in tqdm(train_loader, desc=f'Epoch {epoch+1}', leave=False):
             batch      = batch.to(device)
             pred       = model(batch.node_mvs, batch.x, batch.batch, batch.edge_index)
 
@@ -89,17 +89,16 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
             model.save_encoder('pretrained_encoder.pt')
             torch.save(model.state_dict(), 'full_model.pt')   # encoder + head, for evaluation
 
-        if (epoch + 1) % 5 == 0:
-            tqdm.write(
-                f"Epoch {epoch+1:3d} | "
-                f"Train: {train_loss/len(train_loader):.4f} | "
-                f"Val: {val_loss_avg:.4f} | "
-                f"LR: {optimizer.param_groups[0]['lr']:.2e}"
-            )
+        tqdm.write(
+            f"Epoch {epoch+1:3d} | "
+            f"Train: {train_loss/len(train_loader):.4f} | "
+            f"Val: {val_loss_avg:.4f} | "
+            f"LR: {optimizer.param_groups[0]['lr']:.2e}"
+        )
 
     print(f"\nBest val loss: {best_val:.4f}")
     print("Encoder saved to pretrained_encoder.pt")
     return model
 
 # --- run ---
-model = run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1e-3)
+model = run_pretraining(model, train_data, val_data, epochs=5, batch_size=64, lr=1e-3)

@@ -171,25 +171,39 @@ class EquivariantAttention(nn.Module):
         K_s  = K_s.reshape(B, N, H, self.head_sc_dim).permute(0, 2, 1, 3)
         V_s  = V_s.reshape(B, N, H, self.head_sc_dim).permute(0, 2, 1, 3)
 
+        # only pairs of atoms in the same crystal are ever formed: i queries, j answers
+        if batch is None:
+            batch = torch.zeros(N, dtype=torch.long, device=Q_mv.device)
+        i, j = (batch[:, None] == batch[None, :]).nonzero(as_tuple=True)   # P pairs
+
         mv_scale  = (9 * self.head_mv_dim) ** 0.5
         sc_scale  = self.head_sc_dim ** 0.5
-        mv_scores = torch.einsum('bhick,bhjck->bhij', Q_mv[..., METRIC_INDICES], K_mv[..., METRIC_INDICES]) / mv_scale
-        sc_scores = torch.einsum('bhic,bhjc->bhij', Q_s, K_s) / sc_scale
+        mv_scores = (Q_mv[..., METRIC_INDICES][:, :, i] *
+                     K_mv[..., METRIC_INDICES][:, :, j]).sum(dim=(-1, -2)) / mv_scale    # (B, H, P)
+        sc_scores = (Q_s[:, :, i] * K_s[:, :, j]).sum(dim=-1) / sc_scale
         phi, psi  = distance_features(Q_mv, K_mv)
-        pair      = torch.einsum('bhicf,bhjcf->bhijc', phi, psi)      # <= 0, per channel
-        dist_scores = nn.functional.softplus(self.distance_weight).view(1, H, 1, 1) * pair.mean(dim=-1)
+        pair      = (phi[:, :, i] * psi[:, :, j]).sum(dim=-1)         # <= 0, (B, H, P, c)
+        dist_scores = nn.functional.softplus(self.distance_weight).view(1, H, 1) * pair.mean(dim=-1)
         scores    = mv_scores + sc_scores + dist_scores
-        if batch is not None:
-            scores = scores.masked_fill(batch[:, None] != batch[None, :], float('-inf'))
-        weights   = torch.softmax(scores, dim=-1)
-        out_mv    = torch.einsum('bhij,bhjcd->bhicd', weights, V_mv)
-        out_s     = torch.einsum('bhij,bhjc->bhic',  weights, V_s)
+
+        # softmax over the partners j of each atom i
+        top       = scores.new_zeros(B, H, N).scatter_reduce(
+            2, i.expand_as(scores), scores.detach(), reduce='amax', include_self=False)
+        exp       = torch.exp(scores - top[:, :, i])
+        total     = exp.new_zeros(B, H, N).index_add(2, i, exp)
+        weights   = exp / total[:, :, i]
+
+        def gather(values):   # weighted sum over j, back to one entry per atom
+            return values.new_zeros(B, H, N, *values.shape[3:]).index_add(2, i, values)
+
+        out_mv    = gather(weights[..., None, None] * V_mv[:, :, j])
+        out_s     = gather(weights[..., None] * V_s[:, :, j])
         out_mv    = out_mv.permute(0, 2, 1, 3, 4).reshape(B, N, self.mv_channels, 16)
         out_s     = out_s.permute(0, 2, 1, 3).reshape(B, N, self.sc_channels)
 
         # Weights alone cannot carry geometry when neighbours hold the same values, so each
         # atom also receives its attention-weighted log distances (invariant scalars).
-        near      = torch.einsum('bhij,bhijc->bhic', weights, torch.log1p((-pair).clamp(min=0)))
+        near      = gather(weights[..., None] * torch.log1p((-pair).clamp(min=0)))
         near      = near.permute(0, 2, 1, 3).reshape(B, N, self.mv_channels)
         out_s     = out_s + self.distance_to_s(near)
         return out_mv, out_s
