@@ -61,8 +61,9 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
         # train
         model.train()
         train_loss = 0
-        for batch in tqdm(train_loader, desc=f'Epoch {epoch+1}/{epochs}', file=sys.stdout, mininterval=2):
-            batch      = batch.to(device)
+        bar = tqdm(train_loader, desc=f'Epoch {epoch+1}/{epochs}', file=sys.stdout, mininterval=2)
+        for step, batch in enumerate(bar, 1):
+            batch     = batch.to(device)
             pred       = model(batch.node_mvs, batch.x, batch.batch, batch.edge_index)
 
             loss = criterion(pred, batch.y.view(-1, n_tasks))
@@ -71,6 +72,7 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
             train_loss += loss.item()
+            bar.set_postfix(loss=f'{train_loss / step:.4f}', refresh=False)   # mean so far this epoch
 
         # val
         model.eval()
@@ -102,4 +104,4 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
     return model
 
 # --- run ---
-model = run_pretraining(model, train_data, val_data, epochs=5, batch_size=64, lr=1e-3)
+model = run_pretraining(model, train_data, val_data, epochs=12, batch_size=64, lr=1e-3)
