@@ -9,33 +9,38 @@ from torch_geometric.nn import global_mean_pool
 
 
 class GATrBlock(nn.Module):
-    # unchanged — exactly as you have it
     def __init__(self, mv_channels, scalar_channels, n_heads):
         super().__init__()
         self.norm1 = EquivariantLayerNorm(mv_channels, scalar_channels)
         self.attn = EquivariantAttention(mv_channels, scalar_channels, n_heads)
         self.norm2 = EquivariantLayerNorm(mv_channels, scalar_channels)
+        # three different projections: with one shared layer the join takes each channel
+        # with itself, and atom positions never reach the scalar outputs
         self.mlp_in = EquivariantLinear(mv_channels, mv_channels)
+        self.mlp_in_y = EquivariantLinear(mv_channels, mv_channels)
+        self.mlp_in_z = EquivariantLinear(mv_channels, mv_channels)
         self.geo_bi = GeoBilinear()
         self.gelu = GatedGELU()
         self.mlp_out = EquivariantLinear(mv_channels * 2, mv_channels)
         self.s_mlp_in = nn.Linear(scalar_channels, scalar_channels)
         self.s_mlp_out = nn.Linear(scalar_channels, scalar_channels)
 
-    def forward(self, x_mv, x_s, edge_index=None):
+    def forward(self, x_mv, x_s, edge_index=None, batch=None):
         r_mv, r_s = x_mv, x_s
         x_mv, x_s = self.norm1(x_mv, x_s)
-        x_mv, x_s = self.attn(x_mv, x_s)
+        x_mv, x_s = self.attn(x_mv, x_s, batch=batch)   # all atoms of one crystal attend to each other
         x_mv, x_s = x_mv + r_mv, x_s + r_s
 
         r_mv, r_s = x_mv, x_s
         x_mv, x_s = self.norm2(x_mv, x_s)
         x_proj = self.mlp_in(x_mv)
-        y_proj = self.mlp_in(x_mv)
-        z_proj = self.mlp_in(x_mv)
+        y_proj = self.mlp_in_y(x_mv)
+        z_proj = self.mlp_in_z(x_mv)
         x_mv = self.geo_bi(x_proj, y_proj, z_proj)
-        x_mv, x_s = self.gelu(x_mv, x_s)
+        # linear before the gate: the join returns lines, whose scalar part is zero,
+        # so gating it directly would multiply it by GELU(0) = 0
         x_mv = self.mlp_out(x_mv)
+        x_mv, x_s = self.gelu(x_mv, x_s)
         x_s = torch.relu(self.s_mlp_in(x_s))
         x_s = self.s_mlp_out(x_s)
         x_mv, x_s = x_mv + r_mv, x_s + r_s
@@ -77,7 +82,7 @@ class GATrEncoder(nn.Module):
 
         # blocks
         for block in self.blocks:
-            x_mv, x_s = block(x_mv, x_s, edge_index)
+            x_mv, x_s = block(x_mv, x_s, edge_index, batch)
 
         # pool → graph-level embedding
         x_mv = x_mv.squeeze(0)  # (N, mv_channels, 16)
@@ -137,7 +142,7 @@ class GATrProcessor(nn.Module):
             for _ in range(n_layers)
         ])
 
-    def forward(self, x_mv, x_s, t_per_node, edge_index=None):
+    def forward(self, x_mv, x_s, t_per_node, edge_index=None, batch=None):
         """
         x_mv       : (N, C, 16)  per-node multivectors from frozen encoder
         x_s        : (N, sc)     per-node scalar features from frozen encoder
@@ -152,7 +157,7 @@ class GATrProcessor(nn.Module):
         x_s  = x_s.unsqueeze(0)    # (1, N, sc)
 
         for block in self.blocks:
-            x_mv, x_s = block(x_mv, x_s, edge_index)
+            x_mv, x_s = block(x_mv, x_s, edge_index, batch)
 
         return x_mv.squeeze(0), x_s.squeeze(0)   # (N, C, 16), (N, sc)
 

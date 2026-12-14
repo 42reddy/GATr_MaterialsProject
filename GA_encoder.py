@@ -8,11 +8,11 @@ def encode_atom(position, atom_features):
 
     mv = np.zeros(16)
 
-    mv[12] = position[0]
-    mv[13] = position[1]
-    mv[14] = position[2]
-
-    mv[11] = 1
+    # point e123 - x e023 + y e013 - z e012 (see pga.py)
+    mv[11] = -position[2]
+    mv[12] = position[1]
+    mv[13] = -position[0]
+    mv[14] = 1
 
     return mv
 
@@ -21,11 +21,10 @@ def encode_edge(displacements):
 
     mv = np.zeros(16)
 
-    mv[12] = displacements[0]
-    mv[13] = displacements[1]
-    mv[14] = displacements[2]
-
-    mv[11] = 0
+    # a direction is a point at infinity: same components, no e123
+    mv[11] = -displacements[2]
+    mv[12] = displacements[1]
+    mv[13] = -displacements[0]
 
     return mv
 

@@ -27,6 +27,7 @@ from tqdm import tqdm
 
 from GATr import GATrEncoder
 from flow_matching import CrystalFlowMatching, GATrVelocityModel
+from pga import mv_to_vector, upgrade_graphs
 
 warnings.filterwarnings("ignore")
 
@@ -81,7 +82,7 @@ def build_batch_inputs(batch, device):
     Extracts the Riemannian flow-matching state from a PyG batch.
 
     piezo_data.pt stores:
-      node_mvs[:, 12:15]  — Cartesian positions in Å
+      node_mvs             — atoms as PGA points (see pga.py)
       lattice_matrix       — (1, 9) row-flattened per graph → (B, 9) after batching
 
     Returns:
@@ -91,7 +92,7 @@ def build_batch_inputs(batch, device):
         batch_idx    : (N,)      crystal index per atom
     """
     batch_idx   = batch.batch                              # (N,)
-    cart        = batch.node_mvs[:, 12:15]                 # (N, 3)
+    cart        = mv_to_vector(batch.node_mvs)             # (N, 3)
     lattice_mat = batch.lattice_matrix.view(-1, 3, 3)      # (B, 3, 3)  raw lattice
 
     L_inv       = torch.linalg.inv(lattice_mat)
@@ -185,7 +186,7 @@ def main():
 
     # ── Data ──────────────────────────────────────────────────────────────────
     print(f"Loading {args.data} ...")
-    graphs = torch.load(args.data, weights_only=False)
+    graphs = upgrade_graphs(torch.load(args.data, weights_only=False))
     random.shuffle(graphs)
 
     n_val      = max(1, int(len(graphs) * args.val_frac))

@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import torch
 from mp_api.client import MPRester
@@ -151,7 +152,7 @@ def fetch_and_process_mp(api_key, cutoff=3.0, max_structures=5000, chunk_size=50
 
 
 # ── run ──
-API_KEY    = "F4uWIvwrYTXLDQQWW4V8A41HbxuV13fW"   # get from materialsproject.org
+API_KEY    = os.environ["MP_API_KEY"]   # get from materialsproject.org
 n_chunks, _ = fetch_and_process_mp(API_KEY, cutoff=3.0, max_structures=150000)
 
 # Merge chunk files into mp_data.pt — loads one chunk at a time to cap RAM usage

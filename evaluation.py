@@ -6,7 +6,8 @@ import torch.nn as nn
 import numpy as np
 import random
 
-data = torch.load('mp_data.pt', weights_only=False)
+from pga import upgrade_graphs
+data = upgrade_graphs(torch.load('mp_data.pt', weights_only=False))
 
 ys = torch.stack([d.y.reshape(-1) for d in data])  # shape: [N, n_tasks]
 n_tasks = ys.shape[1]
@@ -37,7 +38,7 @@ print(f"Train: {len(train_data)} | Val: {len(val_data)}")
 # --- model output size matches dataset targets ---
 model = GATrModel(mv_channels=4, scalar_channels=8, n_heads=1, n_layers=1, n_tasks=n_tasks)
 state_dict = torch.load(
-    "full_pretrained_model.pt",
+    "full_model.pt",   # written by pretraining.py; older checkpoints predate the layout fix
     map_location="cpu"
 )
 

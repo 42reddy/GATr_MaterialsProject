@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 from torch_geometric.loader import DataLoader
 from GATr import GATrModel
+from pga import upgrade_graphs
 from tqdm import tqdm
 import random
 import warnings
@@ -9,7 +10,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 # --- load MP data ---
-mp_data = torch.load('mp_data.pt', weights_only=False)
+mp_data = upgrade_graphs(torch.load('mp_data.pt', weights_only=False))
 
 # --- infer target dimensionality and normalize ---
 ys = torch.stack([d.y.reshape(-1) for d in mp_data])  # shape: [N, n_tasks]
@@ -39,7 +40,7 @@ val_data   = mp_data[int(n * 0.9):]
 print(f"Train: {len(train_data)} | Val: {len(val_data)}")
 
 # --- model output size matches dataset targets ---
-model = GATrModel(mv_channels=4, scalar_channels=8, n_heads=1, n_layers=1, n_tasks=n_tasks)
+model = GATrModel(mv_channels=32, scalar_channels=48, n_heads=8, n_layers=2, n_tasks=n_tasks)
 
 n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 print(n_params)
@@ -86,6 +87,7 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
         if val_loss_avg < best_val:
             best_val = val_loss_avg
             model.save_encoder('pretrained_encoder.pt')
+            torch.save(model.state_dict(), 'full_model.pt')   # encoder + head, for evaluation
 
         if (epoch + 1) % 5 == 0:
             tqdm.write(

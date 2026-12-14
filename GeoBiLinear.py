@@ -3,44 +3,35 @@ import torch
 import torch.nn as nn
 
 
-def build_cayley_table_kingdon():
+def _build_table(op):
     """
-    Build geometric product Cayley table for G(3,0,1) using kingdon.
-    Returns a (16, 16, 16) tensor.
+    (16, 16, 16) table of a product of basis blades, in the grade order of pga.py.
+
+    kingdon numbers blades by bitmask (1, e0, e1, e01, e2, ...), so its indices
+    are mapped to grade order (1, e0, e1, e2, e3, e01, ...) by blade name.
     """
     alg = Algebra(3, 0, 1)
-
-    # get all 16 basis blades as kingdon multivectors
-    basis = [alg.multivector({i: 1.0}) for i in range(16)]
+    bits = list(alg.canon2bin.values())          # kingdon lists names by grade
+    position = {b: i for i, b in enumerate(bits)}
+    basis = [alg.multivector({b: 1.0}) for b in bits]
 
     table = torch.zeros(16, 16, 16)
     for i in range(16):
         for j in range(16):
-            # compute geometric product of basis blade i and j
-            product = basis[i] * basis[j]
-            # extract coefficients into the table
-            for k, val in product.items():
-                table[i, j, k] = float(val)
+            for k, val in op(basis[i], basis[j]).items():
+                table[i, j, position[k]] = float(val)
 
     return table
+
+
+def build_cayley_table_kingdon():
+    """Geometric product table for G(3,0,1)."""
+    return _build_table(lambda a, b: a * b)
 
 
 def build_outer_product_table_kingdon():
-    """
-    Build outer (wedge) product table for G(3,0,1) using kingdon.
-    Returns a (16, 16, 16) tensor.
-    """
-    alg = Algebra(3, 0, 1)
-    basis = [alg.multivector({i: 1.0}) for i in range(16)]
-
-    table = torch.zeros(16, 16, 16)
-    for i in range(16):
-        for j in range(16):
-            product = basis[i] ^ basis[j]  # ^ is wedge in kingdon
-            for k, val in product.items():
-                table[i, j, k] = float(val)
-
-    return table
+    """Outer (wedge) product table for G(3,0,1)."""
+    return _build_table(lambda a, b: a ^ b)
 
 
 # precompute once at module level
@@ -48,6 +39,9 @@ print("Building Cayley tables...")
 CAYLEY_TABLE = build_cayley_table_kingdon()
 OUTER_PRODUCT_TABLE = build_outer_product_table_kingdon()
 print("Done.")
+
+# right complement: blade i pairs with blade 15 - i, signed so that  b_i ∧ dual(b_i) = e0123
+DUAL_SIGNS = OUTER_PRODUCT_TABLE[torch.arange(16), 15 - torch.arange(16), 15]
 
 
 def geometric_product(x, y):
@@ -70,28 +64,16 @@ def outer_product(x, y):
 
 def dual(x):
     """
-    Dual in G(3,0,1) — reverses grades.
+    Dual in G(3,0,1) — signed complement, maps grade k to grade 4 - k.
     x: (B, N, C, 16)
     returns: (B, N, C, 16)
     """
-    out = torch.zeros_like(x)
-    out[..., 15] = x[..., 0]
-    out[..., 14] = x[..., 1]
-    out[..., 13] = x[..., 2]
-    out[..., 12] = x[..., 3]
-    out[..., 11] = x[..., 4]
-    out[..., 10] = x[..., 5]
-    out[..., 9] = x[..., 6]
-    out[..., 8] = x[..., 7]
-    out[..., 7] = x[..., 8]
-    out[..., 6] = x[..., 9]
-    out[..., 5] = x[..., 10]
-    out[..., 4] = x[..., 11]
-    out[..., 3] = x[..., 12]
-    out[..., 2] = x[..., 13]
-    out[..., 1] = x[..., 14]
-    out[..., 0] = x[..., 15]
-    return out
+    return (x * DUAL_SIGNS.to(x.device, x.dtype)).flip(-1)
+
+
+def undual(x):
+    """Inverse of dual."""
+    return x.flip(-1) * DUAL_SIGNS.to(x.device, x.dtype)
 
 
 def equi_join(x, y, z):
@@ -105,7 +87,7 @@ def equi_join(x, y, z):
     z_pseudo = z[..., 15:16]
 
     # dual → outer product → dual
-    result = z_pseudo * dual(outer_product(dual(x), dual(y)))
+    result = z_pseudo * undual(outer_product(dual(x), dual(y)))
 
     return result
 
@@ -113,17 +95,18 @@ def equi_join(x, y, z):
 class GeoBilinear(nn.Module):
     def __init__(self):
         super().__init__()
-        self.register_buffer('cayley', CAYLEY_TABLE)
-        self.register_buffer('outer', OUTER_PRODUCT_TABLE)
+        # fixed algebra, not learned: kept out of checkpoints so a file can never overwrite it
+        self.register_buffer('cayley', CAYLEY_TABLE, persistent=False)
+        self.register_buffer('outer', OUTER_PRODUCT_TABLE, persistent=False)
 
         # precompute sparse indices at init — do this ONCE
         cayley_idx, cayley_val = self._sparse_entries(CAYLEY_TABLE)
         outer_idx, outer_val = self._sparse_entries(OUTER_PRODUCT_TABLE)
 
-        self.register_buffer('cayley_idx', cayley_idx)
-        self.register_buffer('cayley_val', cayley_val)
-        self.register_buffer('outer_idx', outer_idx)
-        self.register_buffer('outer_val', outer_val)
+        self.register_buffer('cayley_idx', cayley_idx, persistent=False)
+        self.register_buffer('cayley_val', cayley_val, persistent=False)
+        self.register_buffer('outer_idx', outer_idx, persistent=False)
+        self.register_buffer('outer_val', outer_val, persistent=False)
 
     def _sparse_entries(self, table):
         """Extract nonzero (i, j, k, value) entries from a 16x16x16 table."""
@@ -158,5 +141,5 @@ class GeoBilinear(nn.Module):
             dual(x), dual(y),
             self.outer_idx, self.outer_val
         )
-        return z_pseudo * dual(wx)
+        return z_pseudo * undual(wx)
 

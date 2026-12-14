@@ -1,0 +1,9 @@
+# Needed by mp_data.py, pretraining.py and test_equivariance.py.
+# Unpinned so that Kaggle keeps its preinstalled CUDA build of torch.
+torch
+numpy
+torch_geometric
+kingdon
+mp-api
+rdkit
+tqdm

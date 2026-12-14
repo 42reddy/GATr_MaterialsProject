@@ -4,6 +4,32 @@ from EquiLinear import EquivariantLinear
 
 
 METRIC_INDICES = [0, 2, 3, 4, 8, 9, 10, 14, 15]
+
+
+def distance_features(q_mv, k_mv, eps=1e-2):
+    """
+    Distance-aware attention, after the GATr paper (Brehmer et al., 2023).
+
+    The invariant inner product (METRIC_INDICES) ignores every component with e0, which is
+    where positions live. Reading each channel's trivector as a point p/w, these features give
+
+        phi(q) . psi(k) = -|w_k p_q - w_q p_k|^2 / ((w_q^2 + eps)(w_k^2 + eps))
+
+    i.e. minus the squared distance between the two points when the weights are not small.
+    It is never positive and is invariant to rotations, translations and reflections.
+    (The paper uses w/(w^2+eps) as the prefactor, which leaves the score scaled by w_q w_k.)
+    """
+    def split(mv):
+        p, w = mv[..., 11:14], mv[..., 14:15]
+        return p, w, 1.0 / (w ** 2 + eps), (p ** 2).sum(dim=-1, keepdim=True)
+
+    p, w, norm, sq = split(q_mv)
+    phi = norm * torch.cat([w ** 2, sq, w * p], dim=-1)
+    p, w, norm, sq = split(k_mv)
+    psi = norm * torch.cat([-sq, -w ** 2, 2 * w * p], dim=-1)
+    return phi, psi
+
+
 class EquivariantAttention(nn.Module):
     def __init__(self, mv_channels, scalar_channels, n_heads):
         super().__init__()
@@ -22,13 +48,17 @@ class EquivariantAttention(nn.Module):
         self.v_s  = nn.Linear(scalar_channels, scalar_channels)
         self.out_mv = EquivariantLinear(mv_channels, mv_channels)
         self.out_s  = nn.Linear(scalar_channels, scalar_channels)
+        # learned weight of the distance term per head; softplus(-2.25) = 0.1 per square angstrom
+        self.distance_weight = nn.Parameter(torch.full((n_heads,), -2.25))
+        self.distance_to_s = nn.Linear(mv_channels, scalar_channels)
 
-    def forward(self, x_mv, x_s, edge_index=None):
+    def forward(self, x_mv, x_s, edge_index=None, batch=None):
         """
         x_mv       : (1, N, C, 16)
         x_s        : (1, N, C_s)
         edge_index : (2, E)  ← if provided, use sparse attention
                                if None, fall back to full attention
+        batch      : (N,)    ← crystal of each atom; full attention stays inside a crystal
         """
         B, N, C, _ = x_mv.shape
         H           = self.n_heads
@@ -47,7 +77,7 @@ class EquivariantAttention(nn.Module):
             )
         else:
             out_mv, out_s = self._full_attention(
-                Q_mv, K_mv, V_mv, Q_s, K_s, V_s
+                Q_mv, K_mv, V_mv, Q_s, K_s, V_s, batch
             )
 
         out_mv = self.out_mv(out_mv)
@@ -129,7 +159,7 @@ class EquivariantAttention(nn.Module):
         # add batch dim back
         return out_mv.unsqueeze(0), out_s.unsqueeze(0)
 
-    def _full_attention(self, Q_mv, K_mv, V_mv, Q_s, K_s, V_s):
+    def _full_attention(self, Q_mv, K_mv, V_mv, Q_s, K_s, V_s, batch=None):
         # ... your existing full attention code ...
         B, N, C, _ = Q_mv.shape
         H           = self.n_heads
@@ -145,11 +175,23 @@ class EquivariantAttention(nn.Module):
         sc_scale  = self.head_sc_dim ** 0.5
         mv_scores = torch.einsum('bhick,bhjck->bhij', Q_mv[..., METRIC_INDICES], K_mv[..., METRIC_INDICES]) / mv_scale
         sc_scores = torch.einsum('bhic,bhjc->bhij', Q_s, K_s) / sc_scale
-        weights   = torch.softmax(mv_scores + sc_scores, dim=-1)
+        phi, psi  = distance_features(Q_mv, K_mv)
+        pair      = torch.einsum('bhicf,bhjcf->bhijc', phi, psi)      # <= 0, per channel
+        dist_scores = nn.functional.softplus(self.distance_weight).view(1, H, 1, 1) * pair.mean(dim=-1)
+        scores    = mv_scores + sc_scores + dist_scores
+        if batch is not None:
+            scores = scores.masked_fill(batch[:, None] != batch[None, :], float('-inf'))
+        weights   = torch.softmax(scores, dim=-1)
         out_mv    = torch.einsum('bhij,bhjcd->bhicd', weights, V_mv)
         out_s     = torch.einsum('bhij,bhjc->bhic',  weights, V_s)
         out_mv    = out_mv.permute(0, 2, 1, 3, 4).reshape(B, N, self.mv_channels, 16)
         out_s     = out_s.permute(0, 2, 1, 3).reshape(B, N, self.sc_channels)
+
+        # Weights alone cannot carry geometry when neighbours hold the same values, so each
+        # atom also receives its attention-weighted log distances (invariant scalars).
+        near      = torch.einsum('bhij,bhijc->bhic', weights, torch.log1p((-pair).clamp(min=0)))
+        near      = near.permute(0, 2, 1, 3).reshape(B, N, self.mv_channels)
+        out_s     = out_s + self.distance_to_s(near)
         return out_mv, out_s
 
 

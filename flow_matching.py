@@ -24,14 +24,15 @@ Three-stage velocity model (GATrVelocityModel)
   1. FROZEN GATrEncoder  — equivariant feature extraction, per-node, NO pooling
   2. Trainable GATrProcessor — new GATr blocks, time conditioning via scalar stream
   3. Trainable VelocityDecoder — grade-specific extraction:
-       atom nodes  grade-2 bivectors [8:11] → Cartesian vel → fractional vel
-       lattice nodes grade-3 trivectors [12:15] → δL → V_G = δL Lᵀ + L δLᵀ
+       atom nodes  grade-2 bivectors e₀ᵢ [5:8] → Cartesian vel → fractional vel
+       lattice nodes grade-3 trivectors [11:14] → δL → V_G = δL Lᵀ + L δLᵀ
 """
 
 import torch
 import torch.nn as nn
 
 from GATr import GATrProcessor
+from pga import mv_to_vector, point_to_mv
 
 
 # ── SPD(3) manifold operations ─────────────────────────────────────────────────
@@ -254,33 +255,38 @@ class VelocityDecoder(nn.Module):
     Grade-specific decoder that reads velocity tangent vectors directly from the
     geometric algebra grade structure of the processor's output multivectors.
 
-    Grade-2 translation bivectors (e₀₁, e₀₂, e₀₃, MV idx 8–10)
+    Grade-2 translation bivectors (e₀₁, e₀₂, e₀₃, MV idx 5–7)
         These ARE translations in PGA — extracting them gives Cartesian velocity,
         which is then converted to fractional via v_frac = v_cart @ L⁻¹.
 
-    Grade-3 position trivectors (e₀₁₂, e₀₁₃, e₀₂₃, MV idx 12–14) on lattice nodes
+    Grade-3 position trivectors (e₀₁₂, e₀₁₃, e₀₂₃, MV idx 11–13) on lattice nodes
         The processor "displaces" the lattice vector representations.
         Those displacements δaᵢ give the SPD tangent: V_G = δL Lᵀ + L δLᵀ,
         which is symmetric by construction — no symmetrize step needed.
 
-    The channel-mixing projections (Linear over the C encoder channels) are the
-    only learned weights here; everything else is determined by the GA grade structure.
+    The learned part mixes the C channels of each 3-vector with weights computed
+    from the channel lengths. Lengths do not change under rotation, so the output
+    rotates with the input. (A nonlinearity applied to x, y, z separately would not.)
     """
 
-    _TRANS_BIV = slice(8, 11)    # e₀₁, e₀₂, e₀₃
-    _POS_TRIV  = slice(12, 15)   # e₀₁₂, e₀₁₃, e₀₂₃
+    _TRANS_BIV = slice(5, 8)     # e₀₁, e₀₂, e₀₃
 
     def __init__(self, mv_channels: int, hidden: int = 64):
         super().__init__()
         C = mv_channels
-        # Both heads map (*, spatial=3, C) → (*, 3, 1) → (*, 3)
-        # Linear acts on last dim so shapes work without any reshape.
+        # both heads map the C channel lengths to C mixing weights
         self.atom_head = nn.Sequential(
-            nn.Linear(C, hidden), nn.SiLU(), nn.Linear(hidden, 1)
+            nn.Linear(C, hidden), nn.SiLU(), nn.Linear(hidden, C)
         )
         self.lat_head = nn.Sequential(
-            nn.Linear(C, hidden), nn.SiLU(), nn.Linear(hidden, 1)
+            nn.Linear(C, hidden), nn.SiLU(), nn.Linear(hidden, C)
         )
+
+    @staticmethod
+    def _mix(vectors, head):
+        """(*, C, 3) vectors -> (*, 3), equivariant under rotation."""
+        lengths = (vectors ** 2).sum(dim=-1).add(1e-8).sqrt()
+        return (head(lengths).unsqueeze(-1) * vectors).sum(dim=-2)
 
     def forward(
         self,
@@ -292,17 +298,13 @@ class VelocityDecoder(nn.Module):
         B = lat_mvs_out.shape[0] // 3
 
         # ── Fractional velocity via grade-2 bivectors ─────────────────────────
-        # (N, C, 3) → permute → (N, 3, C) → atom_head → (N, 3, 1) → (N, 3)
-        trans_biv = atom_mvs_out[:, :, self._TRANS_BIV].permute(0, 2, 1)  # (N, 3, C)
-        v_cart    = self.atom_head(trans_biv).squeeze(-1)                  # (N, 3)
+        v_cart    = self._mix(atom_mvs_out[:, :, self._TRANS_BIV], self.atom_head)  # (N, 3)
 
         L_inv  = torch.linalg.inv(L_t)                                    # (B, 3, 3)
         v_frac = torch.bmm(v_cart.unsqueeze(1), L_inv[batch_idx]).squeeze(1)  # (N, 3)
 
         # ── SPD tangent via grade-3 trivectors of lattice nodes ────────────────
-        # (3B, C, 3) → permute → (3B, 3, C) → lat_head → (3B, 3, 1) → (3B, 3)
-        pos_triv = lat_mvs_out[:, :, self._POS_TRIV].permute(0, 2, 1)    # (3B, 3, C)
-        delta_L  = self.lat_head(pos_triv).squeeze(-1).view(B, 3, 3)     # (B, 3, 3)
+        delta_L  = self._mix(mv_to_vector(lat_mvs_out), self.lat_head).view(B, 3, 3)
 
         # V_G = δL @ Lᵀ + L @ δLᵀ  — symmetric by construction, no extra step
         V_G = delta_L @ L_t.mT + L_t @ delta_L.mT                        # (B, 3, 3)
@@ -338,8 +340,8 @@ class GATrVelocityModel(nn.Module):
 
     Stage 3 — TRAINABLE VelocityDecoder (grade-specific extraction)
     ────────────────────────────────────────────────────────────────
-      Atom nodes    grade-2 bivectors [8:11] → Cartesian v_cart → fractional v_frac
-      Lattice nodes grade-3 trivectors [12:15] → δL → V_G = δL Lᵀ + L δLᵀ
+      Atom nodes    grade-2 bivectors [5:8] → Cartesian v_cart → fractional v_frac
+      Lattice nodes grade-3 trivectors [11:14] → δL → V_G = δL Lᵀ + L δLᵀ
 
     Args:
         encoder      : pretrained GATrEncoder (will be frozen)
@@ -376,15 +378,21 @@ class GATrVelocityModel(nn.Module):
         t:              torch.Tensor,   # (B,)
         batch,                          # PyG Batch
     ):
-        device    = frac_coords_t.device
-        N         = frac_coords_t.shape[0]
-        B         = lattice_gram_t.shape[0]
-        # Ensure batch_idx is a 1D long tensor for indexing
-        batch_idx = batch.batch.long()                                   
-
         # 1. Recover lattice (Cholesky)
         # L_t shape: (B, 3, 3)
-        L_t = torch.linalg.cholesky(lattice_gram_t)              
+        L_t = torch.linalg.cholesky(lattice_gram_t)
+        return self.velocity_in_cell(frac_coords_t, L_t, t, batch)
+
+    def velocity_in_cell(self, frac_coords_t, L_t, t, batch):
+        """
+        forward() for a given cell L_t (rows are lattice vectors). Both outputs are
+        invariant to rotating that cell, which test_equivariance.py checks.
+        """
+        device    = frac_coords_t.device
+        N         = frac_coords_t.shape[0]
+        B         = L_t.shape[0]
+        # Ensure batch_idx is a 1D long tensor for indexing
+        batch_idx = batch.batch.long()
 
         # 2. Map lattices to atoms for Cartesian conversion
         # L_t[batch_idx] results in (N, 3, 3)
@@ -392,16 +400,11 @@ class GATrVelocityModel(nn.Module):
         cart_t = torch.bmm(frac_coords_t.unsqueeze(1), L_t[batch_idx]).squeeze(1)
 
         # 3. Build Atom MVs (N, 16)
-        atom_mvs = torch.zeros(N, 16, device=device)
-        atom_mvs[:, 11]    = 1.0      
-        atom_mvs[:, 12:15] = cart_t   
+        atom_mvs = point_to_mv(cart_t)
 
         # 4. Build Lattice MVs (3B, 16)
-        # This was the crash site. We must reshape explicitly.
-        lat_mvs = torch.zeros(B * 3, 16, device=device)
-        lat_mvs[:, 11]    = 1.0
         # Use .reshape(-1, 3) to be safe, which maps (B, 3, 3) -> (B*3, 3)
-        lat_mvs[:, 12:15] = L_t.reshape(-1, 3)
+        lat_mvs = point_to_mv(L_t.reshape(-1, 3))
 
         # 5. Create lattice batch indices (0,0,0, 1,1,1, ..., B-1,B-1,B-1)
         lat_batch = torch.arange(B, device=device).repeat_interleave(3)
@@ -421,7 +424,7 @@ class GATrVelocityModel(nn.Module):
         )
 
         t_per_node = t[all_batch]                                  
-        z_mv, _    = self.processor(x_mv, x_s, t_per_node)
+        z_mv, _    = self.processor(x_mv, x_s, t_per_node, batch=all_batch)
 
         # 8. Decode
         # Atom features are the first N, Lattice features are the remaining 3B
