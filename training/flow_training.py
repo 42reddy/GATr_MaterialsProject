@@ -2,17 +2,17 @@
 flow_training.py — Riemannian flow matching for crystal generation.
 
 Trains GATrVelocityModel (coord_head + lattice_head) on top of a frozen
-pretrained GATrEncoder.  Dataset: piezo_data.pt.
+pretrained GATrEncoder.  Dataset: data/piezo_data.pt.
 
 State space:
     frac_coords  : (N, 3)    fractional coordinates on T³
     lattice_gram : (B, 3, 3) Gram matrix G = L @ Lᵀ  ∈ SPD(3)
 
 Run:
-    python flow_training.py
-    python flow_training.py --epochs 300 --lr 3e-4
-    python flow_training.py --finetune_encoder
-    python flow_training.py --resume checkpoints/best_flow_model.pt
+    python -m training.flow_training
+    python -m training.flow_training --epochs 300 --lr 3e-4
+    python -m training.flow_training --finetune_encoder
+    python -m training.flow_training --resume checkpoints/best_flow_model.pt
 """
 
 import argparse
@@ -25,9 +25,9 @@ import torch.nn as nn
 from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 
-from GATr import GATrEncoder
-from flow_matching import CrystalFlowMatching, GATrVelocityModel
-from pga import mv_to_vector, upgrade_graphs
+from gatr.GATr import GATrEncoder
+from gatr.flow_matching import CrystalFlowMatching, GATrVelocityModel
+from gatr.pga import mv_to_vector, upgrade_graphs
 
 warnings.filterwarnings("ignore")
 
@@ -153,8 +153,8 @@ def val_epoch(fm, loader, device, ema=None):
 
 def parse_args():
     p = argparse.ArgumentParser()
-    p.add_argument('--data',             default='piezo_data.pt')
-    p.add_argument('--encoder_ckpt',     default='pretrained_encoder.pt')
+    p.add_argument('--data',             default='data/piezo_data.pt')
+    p.add_argument('--encoder_ckpt',     default='checkpoints/pretrained_encoder.pt')
     p.add_argument('--ckpt_dir',         default='checkpoints')
     p.add_argument('--epochs',           type=int,   default=200)
     p.add_argument('--batch_size',       type=int,   default=128)

@@ -1,10 +1,10 @@
 import torch
 import torch.nn as nn
-from EquiLinear import EquivariantLinear
-from EquiLayerNorm import EquivariantLayerNorm
-from ScalarGELU import GatedGELU
-from Attention import EquivariantAttention
-from GeoBiLinear import GeoBilinear
+from gatr.EquiLinear import EquivariantLinear
+from gatr.EquiLayerNorm import EquivariantLayerNorm
+from gatr.ScalarGELU import GatedGELU
+from gatr.Attention import EquivariantAttention
+from gatr.GeoBiLinear import GeoBilinear
 from torch_geometric.nn import global_mean_pool
 
 

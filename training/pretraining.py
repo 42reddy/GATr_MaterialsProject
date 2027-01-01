@@ -1,9 +1,10 @@
 import torch
 import torch.nn as nn
 from torch_geometric.loader import DataLoader
-from GATr import GATrModel
-from pga import upgrade_graphs
+from gatr.GATr import GATrModel
+from gatr.pga import upgrade_graphs
 from tqdm import tqdm
+import os
 import random
 import sys
 import warnings
@@ -11,7 +12,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 # --- load MP data ---
-mp_data = upgrade_graphs(torch.load('mp_data.pt', weights_only=False))
+mp_data = upgrade_graphs(torch.load('data/mp_data.pt', weights_only=False))
 
 # --- infer target dimensionality and normalize ---
 ys = torch.stack([d.y.reshape(-1) for d in mp_data])  # shape: [N, n_tasks]
@@ -30,7 +31,8 @@ for d in mp_data:
     d.y = ((d.y.reshape(-1) - y_mean) / y_std).reshape(1, -1)
 
 # save stats for later
-torch.save({'mean': y_mean, 'std': y_std}, 'mp_y_stats.pt')
+os.makedirs('checkpoints', exist_ok=True)
+torch.save({'mean': y_mean, 'std': y_std}, 'checkpoints/mp_y_stats.pt')
 
 # --- shuffle and split ---
 random.seed(42)
@@ -89,8 +91,8 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
         # save best encoder
         if val_loss_avg < best_val:
             best_val = val_loss_avg
-            model.save_encoder('pretrained_encoder.pt')
-            torch.save(model.state_dict(), 'full_model.pt')   # encoder + head, for evaluation
+            model.save_encoder('checkpoints/pretrained_encoder.pt')
+            torch.save(model.state_dict(), 'checkpoints/full_model.pt')   # encoder + head, for evaluation
 
         tqdm.write(
             f"Epoch {epoch+1:3d} | "
@@ -100,7 +102,7 @@ def run_pretraining(model, train_data, val_data, epochs=100, batch_size=64, lr=1
         )
 
     print(f"\nBest val loss: {best_val:.4f}")
-    print("Encoder saved to pretrained_encoder.pt")
+    print("Encoder saved to checkpoints/pretrained_encoder.pt")
     return model
 
 # --- run ---

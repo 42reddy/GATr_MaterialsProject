@@ -3,7 +3,7 @@ import torch
 from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 
-from diffcsp_data import load_pretrained_diffcsp
+from na_electrolyte.diffcsp_data import load_pretrained_diffcsp
 
 # ── fine-tuning the pretrained generator on the Na-electrolyte subset ──
 #
@@ -22,11 +22,12 @@ from diffcsp_data import load_pretrained_diffcsp
 # resolved to absolute paths up front — load_pretrained_diffcsp chdir's into
 # the DiffCSP repo as a side effect (it sets PROJECT_ROOT), which would
 # otherwise break every relative path used afterwards
-_HERE          = os.path.dirname(os.path.abspath(__file__))
-DIFFCSP_REPO   = os.path.join(_HERE, "DiffCSP")
-PRETRAINED_RUN = os.path.join(_HERE, "mp_gen")
-CIF_DIR        = os.path.join(_HERE, "na_electrolyte_cifs")
-CKPT_DIR       = os.path.join(_HERE, "checkpoints")
+_ROOT          = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_DATA          = os.path.join(_ROOT, "data")
+DIFFCSP_REPO   = os.path.join(_ROOT, "DiffCSP")
+PRETRAINED_RUN = os.path.join(_ROOT, "checkpoints", "mp_gen")
+CIF_DIR        = os.path.join(_DATA, "na_electrolyte_cifs")
+CKPT_DIR       = os.path.join(_ROOT, "checkpoints")
 
 LR         = 1e-4     # small — we are fine-tuning, not training from scratch
 EPOCHS     = 50
@@ -144,11 +145,11 @@ def finetune(model, train_loader, val_loader, epochs=EPOCHS, lr=LR, ckpt_dir=CKP
 # ── run ──
 if __name__ == "__main__":
     # rebuild the CSVs CrystDataset expects from the CIFs already on disk
-    train_csv = cif_csv(CIF_DIR, "train", os.path.join(_HERE, "na_electrolyte_train.csv"))
-    val_csv   = cif_csv(CIF_DIR, "val",   os.path.join(_HERE, "na_electrolyte_val.csv"))
+    train_csv = cif_csv(CIF_DIR, "train", os.path.join(_DATA, "na_electrolyte_train.csv"))
+    val_csv   = cif_csv(CIF_DIR, "val",   os.path.join(_DATA, "na_electrolyte_val.csv"))
 
-    train_set = build_dataset(DIFFCSP_REPO, train_csv, os.path.join(_HERE, "na_electrolyte_train_ori.pt"))
-    val_set   = build_dataset(DIFFCSP_REPO, val_csv,   os.path.join(_HERE, "na_electrolyte_val_ori.pt"))
+    train_set = build_dataset(DIFFCSP_REPO, train_csv, os.path.join(_DATA, "na_electrolyte_train_ori.pt"))
+    val_set   = build_dataset(DIFFCSP_REPO, val_csv,   os.path.join(_DATA, "na_electrolyte_val_ori.pt"))
 
     train_loader = DataLoader(train_set, batch_size=BATCH_SIZE, shuffle=True)
     val_loader   = DataLoader(val_set,   batch_size=BATCH_SIZE, shuffle=False)

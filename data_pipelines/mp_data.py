@@ -99,9 +99,9 @@ def fetch_and_process_mp(api_key, cutoff=3.0, max_structures=5000, chunk_size=50
     and save in chunks of chunk_size to avoid holding the full dataset in RAM.
 
     Returns: (n_chunks, total_saved) so the caller can merge the chunk files.
-    Chunk files are named mp_data_chunk_0.pt, mp_data_chunk_1.pt, …
+    Chunk files are named data/mp_data_chunk_0.pt, data/mp_data_chunk_1.pt, …
     """
-    from GA_encoder import prepare_graph_data, dict_to_pyg_data
+    from gatr.GA_encoder import prepare_graph_data, dict_to_pyg_data
 
     print("Fetching from Materials Project...")
     with MPRester(api_key) as mpr:
@@ -131,7 +131,7 @@ def fetch_and_process_mp(api_key, cutoff=3.0, max_structures=5000, chunk_size=50
                 total += 1
 
                 if len(chunk_buf) == chunk_size:
-                    torch.save(chunk_buf, f'mp_data_chunk_{chunk_idx}.pt')
+                    torch.save(chunk_buf, f'data/mp_data_chunk_{chunk_idx}.pt')
                     print(f"  Saved chunk {chunk_idx} ({chunk_size} graphs)")
                     chunk_buf, chunk_idx = [], chunk_idx + 1
 
@@ -143,7 +143,7 @@ def fetch_and_process_mp(api_key, cutoff=3.0, max_structures=5000, chunk_size=50
                   f"Success: {total} | Skipped: {len(skipped)}")
 
     if chunk_buf:                                    # flush final partial chunk
-        torch.save(chunk_buf, f'mp_data_chunk_{chunk_idx}.pt')
+        torch.save(chunk_buf, f'data/mp_data_chunk_{chunk_idx}.pt')
         print(f"  Saved chunk {chunk_idx} ({len(chunk_buf)} graphs)")
         chunk_idx += 1
 
@@ -152,14 +152,15 @@ def fetch_and_process_mp(api_key, cutoff=3.0, max_structures=5000, chunk_size=50
 
 
 # ── run ──
+os.makedirs('data', exist_ok=True)
 API_KEY    = os.environ["MP_API_KEY"]   # get from materialsproject.org
 n_chunks, _ = fetch_and_process_mp(API_KEY, cutoff=3.0, max_structures=150000)
 
 # Merge chunk files into mp_data.pt — loads one chunk at a time to cap RAM usage
 mp_graph_data = []
 for k in range(n_chunks):
-    mp_graph_data.extend(torch.load(f'mp_data_chunk_{k}.pt', weights_only=False))
+    mp_graph_data.extend(torch.load(f'data/mp_data_chunk_{k}.pt', weights_only=False))
 
-torch.save(mp_graph_data, 'mp_data.pt')
+torch.save(mp_graph_data, 'data/mp_data.pt')
 print(f"MP PyG dataset: {len(mp_graph_data)} graphs")
 

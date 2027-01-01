@@ -9,15 +9,14 @@ __pycache__/
 *.ckpt
 *.pth
 checkpoints/
-mp_gen/
-mp_csp/
 
 # Datasets
-piezo_processed_data
-rawdata/
-na_electrolyte_cifs/
+/data/
 DiffCSP/data/
 DiffCSP/fig/*.gif
+
+# Generated outputs
+/results/
 
 # PDFs / reading material
 *.pdf

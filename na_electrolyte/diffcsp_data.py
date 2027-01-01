@@ -66,7 +66,7 @@ def fetch_electrolyte_structures(api_key, restrict_elements=False):
 
 
 def split_and_save(df, train_frac=0.8, val_frac=0.1, seed=0,
-                    out_dir="na_electrolyte_cifs"):
+                    out_dir="data/na_electrolyte_cifs"):
     """
     Shuffle, split into train/val/test, and write one .cif file per structure
     under out_dir/{train,val,test}/<material_id>.cif — the raw-structure layout
@@ -196,13 +196,13 @@ if __name__ == "__main__":
     API_KEY = "F4uWIvwrYTXLDQQWW4V8A41HbxuV13fW"   # get from materialsproject.org
 
     df = fetch_electrolyte_structures(API_KEY, restrict_elements=False)
-    split_and_save(df, out_dir="na_electrolyte_cifs")
+    split_and_save(df, out_dir="data/na_electrolyte_cifs")
 
     # parse the saved structures into the tensor format DiffCSP trains on
-    train_data = cif_dir_to_diffcsp_tensors("na_electrolyte_cifs/train")
-    torch.save(train_data, "na_electrolyte_train_tensors.pt")
+    train_data = cif_dir_to_diffcsp_tensors("data/na_electrolyte_cifs/train")
+    torch.save(train_data, "data/na_electrolyte_train_tensors.pt")
 
     # load the original pretrained generator, ready for fine-tuning on train_data
     DIFFCSP_REPO = "DiffCSP"            # local clone of jiaor17/DiffCSP
-    PRETRAINED_RUN = "mp_gen"   # downloaded checkpoint folder (IonForge/mp_gen)
+    PRETRAINED_RUN = "checkpoints/mp_gen"   # downloaded checkpoint folder (IonForge/mp_gen)
     generator, generator_cfg = load_pretrained_diffcsp(DIFFCSP_REPO, PRETRAINED_RUN)

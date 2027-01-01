@@ -1,6 +1,6 @@
 """Equivariance and invariance tests for the GATr models. They hold for any weights, so none are loaded.
 
-    python test_equivariance.py
+    python -m tests.test_equivariance
 
 Equivariant: multivector features transform with the input, f(u x u^-1) = u f(x) u^-1.
 Invariant: scalar outputs (the predicted property) do not change at all.
@@ -18,11 +18,11 @@ import torch
 with contextlib.redirect_stdout(io.StringIO()):
     from torch_geometric.data import Batch, Data
 
-    from GATr import GATrEncoder, GATrModel
-    from flow_matching import GATrVelocityModel
-    from GeoBiLinear import CAYLEY_TABLE
+    from gatr.GATr import GATrEncoder, GATrModel
+    from gatr.flow_matching import GATrVelocityModel
+    from gatr.GeoBiLinear import CAYLEY_TABLE
 
-from pga import point_to_mv
+from gatr.pga import point_to_mv
 
 # sign of each component under reversion (u^-1 of a unit versor) and grade involution
 REVERSE = torch.tensor([1.0] * 5 + [-1.0] * 10 + [1.0])

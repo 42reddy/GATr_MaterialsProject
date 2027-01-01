@@ -31,8 +31,8 @@ Three-stage velocity model (GATrVelocityModel)
 import torch
 import torch.nn as nn
 
-from GATr import GATrProcessor
-from pga import mv_to_vector, point_to_mv
+from gatr.GATr import GATrProcessor
+from gatr.pga import mv_to_vector, point_to_mv
 
 
 # ── SPD(3) manifold operations ─────────────────────────────────────────────────

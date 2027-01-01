@@ -2,11 +2,11 @@
 visualize.py — generate one crystal and display it with py3Dmol.
 
 Usage:
-    python visualize.py                          # uses checkpoints/best_flow_model.pt
-    python visualize.py --ckpt path/to/model.pt
-    python visualize.py --n_atoms 12 --steps 200
+    python -m training.visualize                          # uses checkpoints/best_flow_model.pt
+    python -m training.visualize --ckpt path/to/model.pt
+    python -m training.visualize --n_atoms 12 --steps 200
 
-Output: crystal_viz.html  (open in any browser)
+Output: results/crystal_viz.html  (open in any browser)
 In Jupyter: import and call show_view(view) instead.
 """
 
@@ -16,8 +16,8 @@ from pathlib import Path
 
 import torch
 
-from GATr import GATrEncoder
-from flow_matching import CrystalFlowMatching, GATrVelocityModel
+from gatr.GATr import GATrEncoder
+from gatr.flow_matching import CrystalFlowMatching, GATrVelocityModel
 
 
 # ── Model loading ─────────────────────────────────────────────────────────────
@@ -96,9 +96,10 @@ def make_view(frac, lattice, element='C'):
     return view
 
 
-def save_html(view, path='crystal_viz.html'):
+def save_html(view, path='results/crystal_viz.html'):
     """Save the view as a self-contained HTML file."""
     html = view._repr_html_()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(f"<html><body>{html}</body></html>")
     print(f"Saved → {path}")
     return path
@@ -112,7 +113,7 @@ def parse_args():
     p.add_argument('--n_atoms', type=int, default=8)
     p.add_argument('--steps',   type=int, default=100)
     p.add_argument('--element', default='C', help='Element symbol for display')
-    p.add_argument('--out',     default='crystal_viz.html')
+    p.add_argument('--out',     default='results/crystal_viz.html')
     p.add_argument('--no_open', action='store_true', help='Skip opening browser')
     return p.parse_args()
 

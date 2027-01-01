@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pandas as pd
 import torch
@@ -9,7 +11,8 @@ import warnings
 warnings.filterwarnings("ignore")
 
 
-ob = OBELiX()
+os.makedirs('data', exist_ok=True)
+ob = OBELiX(data_path='data/rawdata')
 
 # Filter for entries that have CIF files
 dataset_with_structures = ob.with_cifs()
@@ -155,4 +158,4 @@ for entry in dataset_with_structures:
 
     processed_data.append(extract_structure_data(entry, 3))
 
-torch.save(processed_data, 'processed_data')
+torch.save(processed_data, 'data/processed_data')

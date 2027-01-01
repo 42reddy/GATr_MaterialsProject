@@ -1,6 +1,6 @@
 import torch
 import torch.nn as nn
-from EquiLinear import EquivariantLinear
+from gatr.EquiLinear import EquivariantLinear
 
 
 METRIC_INDICES = [0, 2, 3, 4, 8, 9, 10, 14, 15]

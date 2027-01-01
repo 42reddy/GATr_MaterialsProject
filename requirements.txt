@@ -1,4 +1,4 @@
-# Needed by mp_data.py, pretraining.py and test_equivariance.py.
+# Needed by data_pipelines/mp_data.py, training/ (except visualize.py) and tests/.
 # Unpinned so that Kaggle keeps its preinstalled CUDA build of torch.
 torch
 numpy

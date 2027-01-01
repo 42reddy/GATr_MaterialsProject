@@ -19,13 +19,15 @@ Targets:
 Uses your existing prepare_graph_data and dict_to_pyg_data exactly.
 """
 
+import os
+
 import numpy as np
 import torch
 from mp_api.client import MPRester
 from emmet.core.summary import HasProps          # ← correct import for has_props enum
 from rdkit import Chem
 
-from GA_encoder import prepare_graph_data, dict_to_pyg_data
+from gatr.GA_encoder import prepare_graph_data, dict_to_pyg_data
 
 
 # ── electronegativity table (identical to forward model) ──────────────────────
@@ -278,16 +280,17 @@ def print_sample(processed_list, n=3):
 
 API_KEY = "F4uWIvwrYTXLDQQWW4V8A41HbxuV13fW"
 
+os.makedirs('data', exist_ok=True)
 piezo_processed = fetch_and_process_piezo(API_KEY, cutoff=3.0)
 
 print_sample(piezo_processed)
 
-torch.save(piezo_processed, 'piezo_processed_data')
-print(f"\nSaved {len(piezo_processed)} raw dicts → piezo_processed_data")
+torch.save(piezo_processed, 'data/piezo_processed_data')
+print(f"\nSaved {len(piezo_processed)} raw dicts → data/piezo_processed_data")
 
 piezo_graph_data = build_pyg_dataset(piezo_processed)
-torch.save(piezo_graph_data, 'piezo_data.pt')
-print(f"Saved {len(piezo_graph_data)} PyG graphs  → piezo_data.pt")
+torch.save(piezo_graph_data, 'data/piezo_data.pt')
+print(f"Saved {len(piezo_graph_data)} PyG graphs  → data/piezo_data.pt")
 
 targets = [e['targets'] for e in piezo_processed]
 print(f"\nmax_piezo stats →  min: {min(targets):.3f} "
